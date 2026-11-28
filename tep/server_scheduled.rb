@@ -151,8 +151,13 @@ module Tep
         end
       end
 
-      # A fresh method frame owns each captured fd. Reusing the accept-loop
-      # local lets a later accept change the fd before its fiber starts.
+      # One fiber per accepted connection. A method of its own so the
+      # block closes over THIS call's `client`. Built inline in
+      # accept_loop it captured the loop's variable, which the next
+      # accept overwrites -- and the scheduler resumes the accept fiber
+      # (slot 0) before a fiber appended on the previous pass has
+      # started. Two fibers then served the newer fd and the older
+      # connection was never read.
       def self.spawn_connection(client)
         conn = Fiber.new { Tep::Server::Scheduled.handle_connection(client) }
         Tep::Scheduler.spawn_fiber(conn)

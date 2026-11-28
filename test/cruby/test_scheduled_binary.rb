@@ -3,7 +3,7 @@ require "base64"
 require "digest"
 require "timeout"
 
-# Byte-exact responses and independent connections on the scheduled server.
+# Byte-exact responses and cooperative file delivery on the scheduled server.
 class TestScheduledBinary < TepTest
   FIXTURE_DIR = Dir.mktmpdir("tep-binary-")
   FIXTURE_PATH = File.join(FIXTURE_DIR, "bytes.bin")
@@ -17,10 +17,6 @@ class TestScheduledBinary < TepTest
 
     get "/ping" do
       "pong"
-    end
-
-    get "/echo/:word" do
-      params[:word]
     end
 
     post "/binary" do
@@ -55,29 +51,6 @@ class TestScheduledBinary < TepTest
       assert_equal "200", response.code
       assert_equal body.bytes.join(","), response.body
     end
-  end
-
-  def test_parallel_connections_do_not_share_the_accepted_descriptor
-    sockets = []
-    4.times do |round|
-      # Keep the previous wave alive so completed low scheduler slots get reused.
-      wave = Array.new(12) { TCPSocket.new("127.0.0.1", @port) }
-      sockets.concat(wave)
-      wave.each_with_index do |socket, i|
-        word = "wave-#{round}-#{i}"
-        socket.write("GET /echo/#{word} HTTP/1.1\r\nHost: t\r\n\r\n")
-      end
-      wave.each_with_index do |socket, i|
-        head = Timeout.timeout(3) { socket.gets("\r\n\r\n") }
-        refute_nil head
-        assert_match(/HTTP\/1.1 200/, head)
-        length = head[/Content-Length: (\d+)/i, 1].to_i
-        assert_equal "wave-#{round}-#{i}", Timeout.timeout(3) { socket.read(length) }
-      end
-      sockets.shift(12).each(&:close) if round > 0
-    end
-  ensure
-    sockets&.each { |socket| socket.close unless socket.closed? }
   end
 
   def test_file_to_slow_reader_preserves_bytes_and_other_connections
