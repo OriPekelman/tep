@@ -15,6 +15,8 @@ module SpinelKit
     def self.skip_value: (String s, Integer pos) -> Integer
     def self.skip_container: (String s, Integer pos) -> Integer
     def self.parse_str_value: (String s, Integer pos) -> String
+    def self.hex4: (String s, Integer at) -> Integer
+    def self.cp_to_utf8: (Integer cp) -> String
     def self.hex_nibble: (String c) -> Integer
     def self.byte_to_chr: (Integer n) -> String
     def self.parse_int_value: (String s, Integer pos) -> Integer

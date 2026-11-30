@@ -93,5 +93,5 @@ Gem::Specification.new do |s|
   # (spinelgems#19) -- one shared copy, no double-bundle (tep#213). Declaring
   # it retires the hand-copied lib/spinel_kit/ interim (tep#217); the copies +
   # tep's own build switching to the composed dep land with that migration.
-  s.add_dependency "spinel_kit", "~> 0.2"
+  s.add_dependency "spinel_kit", "~> 0.2", ">= 0.2.1"
 end
