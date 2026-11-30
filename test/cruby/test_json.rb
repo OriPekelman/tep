@@ -1,4 +1,5 @@
 require_relative "helper"
+require "json"
 
 # Tep::Json -- pure-Ruby JSON encode primitives + flat-key decode.
 class TestJson < TepTest
@@ -92,6 +93,8 @@ class TestJson < TepTest
     assert_match(/"payload":"<script>alert\(1\)<\\\/script>"|"payload":"<script>alert\(1\)<\/script>"/, res.body)
   end
 
+  BS_U = 92.chr + "u"
+
   def test_get_str
     res = post("/parse_str", '{"name":"alice","age":30}')
     assert_equal "alice", res.body.strip
@@ -164,5 +167,46 @@ class TestJson < TepTest
   def test_get_float_missing_key_returns_zero
     res = post("/parse_float", '{"other":42}')
     assert_equal "0.0", res.body.strip
+  end
+
+  # ---- \uXXXX escapes decode to UTF-8 ----
+  # Clients that escape non-ASCII (Python's json.dumps by default) send
+  # these.
+
+  def test_get_str_decodes_unicode_escapes
+    ["été", "日本語", "€ 5", "mixed é 日 x"].each do |text|
+      doc = JSON.generate({ "name" => text }, ascii_only: true)
+      assert_includes doc, BS_U
+      res = post("/parse_str", doc)
+      assert_equal text, res.body.dup.force_encoding("UTF-8").strip
+    end
+  end
+
+  def test_get_str_decodes_escaped_ascii
+    res = post("/parse_str", '{"name":"' + BS_U + '0041' + BS_U + '002fb"}')
+    assert_equal "A/b", res.body.strip
+  end
+
+  def test_get_str_decodes_surrogate_pairs
+    text = "ok 😀 𝄞 done"
+    doc = JSON.generate({ "name" => text }, ascii_only: true)
+    res = post("/parse_str", doc)
+    assert_equal text, res.body.dup.force_encoding("UTF-8").strip
+  end
+
+  def test_get_str_lone_surrogate_is_replacement_character
+    res = post("/parse_str", '{"name":"a' + BS_U + 'd83db"}')
+    assert_equal "a" + [0xFFFD].pack("U") + "b", res.body.dup.force_encoding("UTF-8").strip
+  end
+
+  def test_get_str_malformed_unicode_escape_does_not_crash
+    res = post("/parse_str", '{"name":"a' + BS_U + 'zz"}')
+    assert_equal "a?zz", res.body.strip
+  end
+
+  def test_value_after_unicode_escape_is_still_found
+    doc = JSON.generate({ "nest" => "é😀", "after" => "next" }, ascii_only: true)
+    res = post("/skip_nested", doc)
+    assert_equal "next", res.body.strip
   end
 end
