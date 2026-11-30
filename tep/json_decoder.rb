@@ -244,26 +244,23 @@ module Tep
           elsif esc == "f"
             out = out + "\f"
           elsif esc == "u"
-            # \u00XX -> map the two-digit hex back to a byte. Wider
-            # codepoints (U+0100+ or surrogate pairs) aren't decoded; the
-            # byte we emit is the low byte of the codepoint, which
-            # round-trips ASCII at minimum.
-            if pos + 5 < s.length
-              h1 = Json.hex_nibble(s[pos + 4])
-              h2 = Json.hex_nibble(s[pos + 5])
-              if h1 >= 0 && h2 >= 0
-                # rebuild the byte and push it -- spinel strings are
-                # byte-blobs, so this works for ASCII; for non-ASCII the
-                # original encoder would have used a passthrough byte
-                # anyway.
-                b = h1 * 16 + h2
-                out = out + Json.byte_to_chr(b)
+            # \uXXXX -> the UTF-8 bytes of the code point; a high surrogate
+            # followed by a \uDC00..DFFF escape is one code point.
+            cp = Json.hex4(s, pos + 2)
+            if cp < 0
+              out = out + "?"
+              pos += 2
+              next
+            end
+            pos += 6
+            if cp >= 0xD800 && cp <= 0xDBFF && pos + 1 < s.length && s[pos] == "\\" && s[pos + 1] == "u"
+              lo = Json.hex4(s, pos + 2)
+              if lo >= 0xDC00 && lo <= 0xDFFF
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00)
                 pos += 6
-                next
               end
             end
-            out = out + "?"
-            pos += 2
+            out = out + Json.cp_to_utf8(cp)
             next
           else
             out = out + esc
@@ -275,6 +272,43 @@ module Tep
         end
       end
       out
+    end
+
+    # Four hex digits at s[at, 4] as an integer; -1 when they are not there.
+    def self.hex4(s, at)
+      if at + 3 >= s.length
+        return -1
+      end
+      v = 0
+      i = 0
+      while i < 4
+        h = Json.hex_nibble(s[at + i])
+        if h < 0
+          return -1
+        end
+        v = v * 16 + h
+        i += 1
+      end
+      v
+    end
+
+    # A code point as UTF-8. A surrogate on its own is U+FFFD.
+    def self.cp_to_utf8(cp)
+      if cp < 0x80
+        return cp.chr
+      end
+      if cp >= 0xD800 && cp <= 0xDFFF
+        cp = 0xFFFD
+      end
+      if cp < 0x800
+        return ((0xC0 | (cp >> 6)).chr + (0x80 | (cp & 0x3F)).chr).force_encoding("UTF-8")
+      end
+      if cp < 0x10000
+        return ((0xE0 | (cp >> 12)).chr + (0x80 | ((cp >> 6) & 0x3F)).chr +
+                (0x80 | (cp & 0x3F)).chr).force_encoding("UTF-8")
+      end
+      ((0xF0 | (cp >> 18)).chr + (0x80 | ((cp >> 12) & 0x3F)).chr +
+       (0x80 | ((cp >> 6) & 0x3F)).chr + (0x80 | (cp & 0x3F)).chr).force_encoding("UTF-8")
     end
 
     def self.hex_nibble(c)
